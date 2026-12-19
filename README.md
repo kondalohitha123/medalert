@@ -14,8 +14,7 @@ A simple web app to track expiry dates of medicines, groceries and documents, so
 ## Run locally
 Download or clone the repo and open `index.html` in any modern browser. No installation needed.
 
-## Live demo
-https://YOUR-USERNAME.github.io/medalert/
+
 
 ## Tech
 HTML, CSS and vanilla JavaScript (no dependencies).
