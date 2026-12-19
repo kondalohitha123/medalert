@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedAlert - Smart Expiry Tracker</title>
+    <style>
+        * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f0f4f8; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 800px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1e3a8a; margin-bottom: 5px; }
+        p.subtitle { text-align: center; color: #64748b; margin-top: 0; margin-bottom: 20px; }
+
+        /* Form Styling */
+        .form-group { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px; background: #f8fafc; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; }
+        input, select, button { padding: 10px; border-radius: 6px; border: 1px solid #cbd5e1; font-size: 14px; }
+        input[type="text"] { flex: 2; min-width: 180px; }
+        select, input[type="date"] { flex: 1; min-width: 130px; }
+        button { background-color: #2563eb; color: white; border: none; cursor: pointer; font-weight: bold; transition: 0.2s; }
+        button:hover { background-color: #1d4ed8; }
+
+        /* Action Buttons */
+        .controls { display: flex; justify-content: space-between; margin-bottom: 15px; flex-wrap: wrap; gap: 10px; }
+        .btn-demo { background-color: #0d9488; }
+        .btn-demo:hover { background-color: #0f766e; }
+        .btn-voice { background-color: #7c3aed; }
+        .btn-voice:hover { background-color: #6d28d9; }
+
+        /* Cards */
+        .item-list { display: grid; gap: 12px; }
+        .card { display: flex; justify-content: space-between; align-items: center; padding: 15px; border-radius: 8px; border-left: 6px solid #ccc; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,0.05); gap: 10px; }
+        .card.safe { border-left-color: #16a34a; background-color: #f0fdf4; }
+        .card.warning { border-left-color: #eab308; background-color: #fefce8; }
+        .card.expired { border-left-color: #dc2626; background-color: #fef2f2; }
+
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; color: white; }
+        .badge.safe { background-color: #16a34a; }
+        .badge.warning { background-color: #ca8a04; }
+        .badge.expired { background-color: #dc2626; }
+
+        .delete-btn { background-color: #ef4444; padding: 6px 10px; font-size: 12px; }
+        .delete-btn:hover { background-color: #dc2626; }
+        .empty { text-align: center; color: #64748b; padding: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>💊 MedAlert & Expiry Tracker</h1>
+    <p class="subtitle">Never miss an expiry date for Medicines, Groceries & Documents</p>
+
+    <!-- Add Item Form -->
+    <div class="form-group">
+        <input type="text" id="itemName" placeholder="Item Name (e.g., Dolo 650, Milk)" required>
+        <select id="itemCategory">
+            <option value="Medicine">💊 Medicine</option>
+            <option value="Grocery">🥛 Grocery</option>
+            <option value="Document">📄 Document</option>
+        </select>
+        <input type="date" id="expiryDate" required>
+        <button onclick="addItem()">+ Add Item</button>
+    </div>
+
+    <!-- Demo & Voice Buttons -->
+    <div class="controls">
+        <div>
+            <button class="btn-demo" onclick="loadDemoData()">⚡ Load Demo Data</button>
+            <button class="btn-voice" onclick="speakAlerts()">🔊 Voice Alert</button>
+        </div>
+        <select id="filterCategory" onchange="renderItems()">
+            <option value="All">Show All Categories</option>
+            <option value="Medicine">Medicines Only</option>
+            <option value="Grocery">Groceries Only</option>
+            <option value="Document">Documents Only</option>
+        </select>
+    </div>
+
+    <!-- Items Display Area -->
+    <div id="itemList" class="item-list"></div>
+</div>
+
+<script>
+    // Load saved data from browser storage (safe against corrupted data)
+    let items = [];
+    try {
+        const saved = JSON.parse(localStorage.getItem('expiryItems'));
+        if (Array.isArray(saved)) items = saved;
+    } catch (e) {
+        items = [];
+    }
+
+    function saveToStorage() {
+        try {
+            localStorage.setItem('expiryItems', JSON.stringify(items));
+        } catch (e) {
+            console.error('Could not save to storage:', e);
+        }
+    }
+
+    // Escape text before inserting into HTML (prevents XSS)
+    function esc(s) {
+        return String(s).replace(/[&<>"']/g, c => ({
+            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+        }[c]));
+    }
+
+    // Format a Date as YYYY-MM-DD in LOCAL time
+    function toLocalISO(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    }
+
+    function addItem() {
+        const name = document.getElementById('itemName').value.trim();
+        const category = document.getElementById('itemCategory').value;
+        const date = document.getElementById('expiryDate').value;
+
+        if (!name || !date) {
+            alert("Please enter both Item Name and Expiry Date!");
+            return;
+        }
+
+        items.push({ id: Date.now(), name, category, date });
+        saveToStorage();
+        renderItems();
+
+        document.getElementById('itemName').value = '';
+        document.getElementById('expiryDate').value = '';
+    }
+
+    function deleteItem(id) {
+        items = items.filter(item => item.id !== id);
+        saveToStorage();
+        renderItems();
+    }
+
+    // Core logic: days between today and the expiry date (local time)
+    function getDaysRemaining(expiryDate) {
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        const exp = new Date(expiryDate + 'T00:00:00');
+        return Math.round((exp - today) / (1000 * 60 * 60 * 24));
+    }
+
+    function renderItems() {
+        const list = document.getElementById('itemList');
+        const filter = document.getElementById('filterCategory').value;
+        list.innerHTML = '';
+
+        // Sort so expired and soon-to-expire items appear first
+        const sortedItems = [...items]
+            .filter(item => filter === 'All' || item.category === filter)
+            .sort((a, b) => a.date.localeCompare(b.date));
+
+        if (sortedItems.length === 0) {
+            list.innerHTML = '<div class="empty">No items yet. Add one above or load demo data.</div>';
+            return;
+        }
+
+        sortedItems.forEach(item => {
+            const days = getDaysRemaining(item.date);
+            let statusClass = 'safe';
+            let statusText = `${days} days left`;
+
+            if (days < 0) {
+                statusClass = 'expired';
+                statusText = `Expired ${Math.abs(days)} days ago!`;
+            } else if (days === 0) {
+                statusClass = 'warning';
+                statusText = 'Expires TODAY!';
+            } else if (days <= 7) {
+                statusClass = 'warning';
+                statusText = `Expiring in ${days} days!`;
+            }
+
+            const card = document.createElement('div');
+            card.className = `card ${statusClass}`;
+            card.innerHTML = `
+                <div>
+                    <strong>${esc(item.name)}</strong> <small>(${esc(item.category)})</small><br>
+                    <small style="color:#555;">Expiry Date: ${esc(item.date)}</small>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <span class="badge ${statusClass}">${statusText}</span>
+                    <button class="delete-btn" onclick="deleteItem(${Number(item.id)})">Delete</button>
+                </div>
+            `;
+            list.appendChild(card);
+        });
+    }
+
+    // Sample data for demos
+    function loadDemoData() {
+        const today = new Date();
+        const addDays = (d) => {
+            const date = new Date(today);
+            date.setDate(date.getDate() + d);
+            return toLocalISO(date);
+        };
+
+        items = [
+            { id: 1, name: "Cough Syrup", category: "Medicine", date: addDays(-3) },
+            { id: 2, name: "Dolo 650 Tablets", category: "Medicine", date: addDays(2) },
+            { id: 3, name: "Amul Milk Packet", category: "Grocery", date: addDays(1) },
+            { id: 4, name: "Health Insurance", category: "Document", date: addDays(45) }
+        ];
+        saveToStorage();
+        renderItems();
+    }
+
+    // Voice alert feature
+    function speakAlerts() {
+        const urgentItems = items.filter(item => getDaysRemaining(item.date) <= 7);
+        if (urgentItems.length === 0) {
+            speak("All your items are safe. No urgent expiries.");
+            return;
+        }
+        let message = `Attention! You have ${urgentItems.length} urgent items. `;
+        urgentItems.forEach(item => {
+            const days = getDaysRemaining(item.date);
+            if (days < 0) message += `${item.name} has already expired. `;
+            else if (days === 0) message += `${item.name} expires today. `;
+            else message += `${item.name} is expiring in ${days} days. `;
+        });
+        speak(message);
+    }
+
+    function speak(text) {
+        if (!('speechSynthesis' in window)) {
+            alert("Voice alerts are not supported in this browser.");
+            return;
+        }
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+    }
+
+    // Show items on page load
+    renderItems();
+</script>
+
+</body>
+</html>
